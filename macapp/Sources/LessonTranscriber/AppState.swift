@@ -282,9 +282,12 @@ final class AppState: ObservableObject {
         do {
             let client = OpenRouterClient(apiKey: BundledConfig.openRouterKey,
                                           model: BundledConfig.openRouterModel)
+            // ROV mode fixes the format: meeting minutes, in English (the
+            // import pane picks the English default for new lessons).
+            let style = settings.rovMode ? SummaryStyle.minutes : settings.summaryStyle
             let summary = try await client.summarize(
                 transcript: transcript, lang: lesson.outputLanguage,
-                length: settings.summaryLength, style: settings.summaryStyle)
+                length: settings.summaryLength, style: style)
             applySummary(lessonID: lesson.id, summary: summary)
         } catch {
             if Task.isCancelled { return } // cancelled from the loading overlay
@@ -367,6 +370,87 @@ final class AppState: ObservableObject {
         guard let index = lessons.firstIndex(where: { $0.id == lessonID }) else { return }
         lessons[index].quiz = quiz
         try? store.save(lessons[index])
+    }
+
+    // MARK: - ROV mode: Drive upload
+
+    /// One upload at a time (mirrors the quiz's single-flight guard).
+    @Published var driveBusyLessonID: String?
+    @Published var driveStatuses: [String: String] = [:]
+    @Published var driveErrors: [String: Bool] = [:]
+
+    /// The ROV card's editable meeting details, written back to the lesson and
+    /// remembered as the next lesson's default department.
+    func updateMeetingDetails(_ lesson: Lesson, department: Department, meetingName: String) {
+        guard let index = lessons.firstIndex(where: { $0.id == lesson.id }) else { return }
+        lessons[index].department = department
+        lessons[index].meetingName = meetingName
+        settings.department = department
+        try? store.save(lessons[index])
+    }
+
+    /// Upload the generated summary to the department's Drive folder as
+    /// YYYYMMDD_Department_MeetingName.md. Uses the shared Google session; a
+    /// stored session that predates the Drive grant is re-consented once.
+    func uploadSummaryToDrive(_ lesson: Lesson) async {
+        guard driveBusyLessonID == nil else {
+            driveStatuses[lesson.id] = "An upload is already running — try again when it finishes."
+            driveErrors[lesson.id] = true
+            return
+        }
+        guard let fileName = lesson.driveFileName else {
+            driveStatuses[lesson.id] = "Type a meeting name first — it names the uploaded file."
+            driveErrors[lesson.id] = true
+            return
+        }
+        guard let summary = lesson.summaryMarkdown,
+              !summary.trimmingCharacters(in: .whitespaces).isEmpty else {
+            driveStatuses[lesson.id] = "Generate the minutes first, then upload."
+            driveErrors[lesson.id] = true
+            return
+        }
+        guard let department = lesson.department,
+              let folderID = DriveService.folderIDs[department] else {
+            driveStatuses[lesson.id] = "Pick a department — it chooses the Drive folder."
+            driveErrors[lesson.id] = true
+            return
+        }
+
+        driveBusyLessonID = lesson.id
+        driveErrors[lesson.id] = false
+        defer { driveBusyLessonID = nil }
+        do {
+            try await googleAuth.ensureSignedIn()
+            driveStatuses[lesson.id] = "Uploading “\(fileName)” to your team's Drive…"
+            let service = DriveService()
+            var link: String
+            do {
+                let token = try await googleAuth.validAccessToken()
+                link = try await service.uploadFile(
+                    name: fileName, mimeType: "text/markdown",
+                    data: Data(summary.utf8), folderID: folderID, accessToken: token)
+            } catch is DriveService.InsufficientPermission {
+                // The stored session was granted before Drive access was part
+                // of the consent — ask once more, then retry the upload.
+                driveStatuses[lesson.id] = "This account hasn't approved Drive access yet — "
+                    + "finish the sign-in in your browser…"
+                try await googleAuth.signIn()
+                let token = try await googleAuth.validAccessToken()
+                link = try await service.uploadFile(
+                    name: fileName, mimeType: "text/markdown",
+                    data: Data(summary.utf8), folderID: folderID, accessToken: token)
+            }
+            if let index = lessons.firstIndex(where: { $0.id == lesson.id }) {
+                lessons[index].driveLink = link
+                try? store.save(lessons[index])
+            }
+            driveStatuses[lesson.id] = "Uploaded to Drive."
+            driveErrors[lesson.id] = false
+        } catch {
+            if Task.isCancelled { return }
+            driveStatuses[lesson.id] = error.localizedDescription
+            driveErrors[lesson.id] = true
+        }
     }
 
     // MARK: - Exports + clipboard

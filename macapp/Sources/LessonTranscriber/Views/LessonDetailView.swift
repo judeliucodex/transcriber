@@ -3,9 +3,11 @@ import SwiftUI
 import LessonKit
 
 /// A lesson's transcript, summary, quiz and exports — the lower half of the
-/// web UI (transcript card, actions, summary card, quiz card).
+/// web UI (transcript card, actions, summary card, quiz card). In ROV mode
+/// the quiz is replaced by meeting details + Drive upload.
 struct LessonDetailView: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var settings: SettingsStore
     /// Shared with the import pane's "Quiz length" picker.
     @AppStorage("quizCount") private var quizCount = 10
     let lesson: Lesson
@@ -25,11 +27,16 @@ struct LessonDetailView: View {
                 transcriptCard
                 actionsCard
 
+                if settings.rovMode {
+                    rovCard
+                }
+
                 if state.summaryBusyLessonIDs.contains(lesson.id) || lesson.summaryMarkdown != nil
                     || state.summaryErrors[lesson.id] != nil {
                     summaryCard
                 }
-                if state.quizBusyLessonID == lesson.id || lesson.quiz != nil
+                if !settings.rovMode,
+                   state.quizBusyLessonID == lesson.id || lesson.quiz != nil
                     || !(state.quizStatuses[lesson.id] ?? "").isEmpty {
                     quizCard
                 }
@@ -39,6 +46,13 @@ struct LessonDetailView: View {
             .frame(maxWidth: .infinity)
         }
         .background { Color.hexBackground.ignoresSafeArea() }
+        .onAppear {
+            // First look in ROV mode: adopt the remembered default department.
+            if settings.rovMode, lesson.department == nil {
+                state.updateMeetingDetails(lesson, department: settings.department,
+                                           meetingName: lesson.meetingName ?? "")
+            }
+        }
     }
 
     private var isCurrentJob: Bool {
@@ -139,18 +153,21 @@ struct LessonDetailView: View {
                 Button {
                     state.beginAI(.summary(lessonID: lesson.id))
                 } label: {
-                    Label("AI Summary", systemImage: "sparkles")
+                    // ROV mode generates meeting minutes, not a lesson summary.
+                    Label(settings.rovMode ? "Meeting Minutes" : "AI Summary", systemImage: "sparkles")
                 }
                 .buttonStyle(HexPrimaryButtonStyle())
                 .disabled(lesson.segments.count < 2 || state.summaryBusyLessonIDs.contains(lesson.id))
 
-                Button {
-                    state.beginAI(.quiz(lessonID: lesson.id, count: quizCount))
-                } label: {
-                    Label("Generate Google Form Quiz", systemImage: "list.clipboard")
+                if !settings.rovMode {
+                    Button {
+                        state.beginAI(.quiz(lessonID: lesson.id, count: quizCount))
+                    } label: {
+                        Label("Generate Google Form Quiz", systemImage: "list.clipboard")
+                    }
+                    .buttonStyle(HexPrimaryButtonStyle())
+                    .disabled(lesson.segments.count < 2 || state.quizBusyLessonID == lesson.id)
                 }
-                .buttonStyle(HexPrimaryButtonStyle())
-                .disabled(lesson.segments.count < 2 || state.quizBusyLessonID == lesson.id)
 
                 if state.summaryBusyLessonIDs.contains(lesson.id) {
                     ProgressView()
@@ -167,9 +184,102 @@ struct LessonDetailView: View {
         }
     }
 
+    // MARK: - ROV mode: meeting details + Drive upload
+
+    private var departmentBinding: Binding<Department> {
+        Binding(
+            get: { lesson.department ?? settings.department },
+            set: { state.updateMeetingDetails(lesson, department: $0,
+                                             meetingName: lesson.meetingName ?? "") })
+    }
+
+    private var meetingNameBinding: Binding<String> {
+        Binding(
+            get: { lesson.meetingName ?? "" },
+            set: { state.updateMeetingDetails(lesson, department: lesson.department ?? settings.department,
+                                              meetingName: $0) })
+    }
+
+    /// The upload file name the current details produce, or the hint while the
+    /// meeting name is still missing.
+    private var fileNameSubtitle: String {
+        if let name = lesson.driveFileName {
+            return "Uploads as \(name)"
+        }
+        return "File name: YYYYMMDD_Department_Meeting name (e.g. 20260304_Float_Initial Meeting)"
+    }
+
+    private var rovCard: some View {
+        Card {
+            SectionHead(title: "Meeting Details",
+                        subtitle: "Chooses the team's Drive folder and the uploaded file's name") { }
+
+            RowCard {
+                SettingRow(
+                    title: "Department",
+                    subtitle: "The Drive folder the minutes upload to",
+                    showsDivider: true)
+                {
+                    Picker("", selection: departmentBinding) {
+                        ForEach(Department.allCases) { department in
+                            Text(department.label).tag(department)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 220)
+                }
+
+                SettingRow(
+                    title: "Meeting name",
+                    subtitle: fileNameSubtitle,
+                    showsDivider: false)
+                {
+                    TextField("e.g. Initial Meeting", text: meetingNameBinding)
+                        .textFieldStyle(.plain)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.hexSegmentTrack)
+                        .clipShape(RoundedRectangle(cornerRadius: 7))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7)
+                                .strokeBorder(Color.hexBorder))
+                        .frame(width: 220)
+                }
+            }
+
+            HStack(spacing: 12) {
+                Button {
+                    Task { await state.uploadSummaryToDrive(lesson) }
+                } label: {
+                    Label("Upload to Drive", systemImage: "icloud")
+                }
+                .buttonStyle(HexPrimaryButtonStyle())
+                .disabled(lesson.summaryMarkdown == nil
+                          || lesson.driveFileName == nil
+                          || state.driveBusyLessonID != nil)
+
+                if state.driveBusyLessonID == lesson.id {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                if let status = state.driveStatuses[lesson.id], !status.isEmpty {
+                    Text(status)
+                        .font(.callout)
+                        .foregroundStyle(state.driveErrors[lesson.id] == true ? Color.red : .secondary)
+                }
+                if let link = lesson.driveLink, let url = URL(string: link) {
+                    Link("Open in Drive", destination: url)
+                        .font(.callout)
+                }
+                Spacer()
+            }
+        }
+    }
+
     private var summaryCard: some View {
         Card {
-            SectionHead(title: "AI Summary", subtitle: "Generated from the transcript") {
+            SectionHead(title: settings.rovMode ? "Meeting Minutes" : "AI Summary",
+                        subtitle: "Generated from the transcript") {
                 Button {
                     state.exportDocx(kind: "summary", lesson: lesson)
                 } label: {

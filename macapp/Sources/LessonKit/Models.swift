@@ -119,6 +119,36 @@ public enum SummaryStyle: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Team department — ROV mode's Drive destination and file-name segment.
+/// The raw value is the exact string used in uploaded file names, so it stays
+/// stable ASCII. Case order matches the picker's display order.
+public enum Department: String, Codable, CaseIterable, Identifiable {
+    case gs = "GS"
+    case float = "Float"
+    case rovElectrical = "ROV_Electrical"
+    case rovSoftware = "ROV_Software"
+    case rovMechanical = "ROV_Mechanical"
+    case props = "Props"
+    case others = "Others"
+    case fullTeam = "Full_Team"
+
+    public var id: String { rawValue }
+
+    /// The full department name for labels that have room for it.
+    public var label: String {
+        switch self {
+        case .gs: return "GS"
+        case .float: return "Float"
+        case .rovElectrical: return "ROV Electrical"
+        case .rovSoftware: return "ROV Software"
+        case .rovMechanical: return "ROV Mechanical"
+        case .props: return "Props"
+        case .others: return "Others"
+        case .fullTeam: return "Full Team"
+        }
+    }
+}
+
 /// Quiz size choices for the segmented control. The raw value is the number of
 /// questions and is what the "quizCount" default stores.
 public enum QuizLength: Int, Codable, CaseIterable, Identifiable {
@@ -178,6 +208,13 @@ public struct Lesson: Codable, Identifiable, Hashable {
     public var segments: [TranscriptSegment]
     public var summaryMarkdown: String?
     public var quiz: Quiz?
+    /// ROV-mode meeting details — which team's Drive folder the summary
+    /// uploads to, and the typed meeting name used in the file name.
+    public var department: Department?
+    public var meetingName: String?
+    /// Drive link of the uploaded summary (kept so the UI can offer "Open in
+    /// Drive" after a restart, too). Optional: nil until the first upload.
+    public var driveLink: String?
 
     public init(id: String = UUID().uuidString.prefix(12).lowercased(),
                 filename: String,
@@ -187,7 +224,10 @@ public struct Lesson: Codable, Identifiable, Hashable {
                 audioFile: String,
                 segments: [TranscriptSegment] = [],
                 summaryMarkdown: String? = nil,
-                quiz: Quiz? = nil) {
+                quiz: Quiz? = nil,
+                department: Department? = nil,
+                meetingName: String? = nil,
+                driveLink: String? = nil) {
         self.id = String(id)
         self.filename = filename
         self.createdAt = createdAt
@@ -197,6 +237,9 @@ public struct Lesson: Codable, Identifiable, Hashable {
         self.segments = segments
         self.summaryMarkdown = summaryMarkdown
         self.quiz = quiz
+        self.department = department
+        self.meetingName = meetingName
+        self.driveLink = driveLink
     }
 
     /// Filename without extension — the label used across the UI and exports.
@@ -256,6 +299,26 @@ public struct Lesson: Codable, Identifiable, Hashable {
         if name.isEmpty { name = "lesson" }
         return name
     }
+
+    /// ROV-mode Drive file name: YYYYMMDD_Department_MeetingName.md, e.g.
+    /// 20260304_Float_Initial Meeting.md — 4 March 2026. The date is the day
+    /// the lesson was imported. Nil until the meeting name is typed.
+    public var driveFileName: String? {
+        guard let department,
+              let name = meetingName?.trimmingCharacters(in: .whitespaces),
+              !name.isEmpty else { return nil }
+        // "/" would break the path; everything else Drive tolerates.
+        let cleaned = name.replacingOccurrences(of: "/", with: "-")
+        return "\(Self.driveDateFormatter.string(from: createdAt))_\(department.rawValue)_\(cleaned).md"
+    }
+
+    private static let driveDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyyMMdd"
+        return formatter
+    }()
 }
 
 /// Extensions accepted for import — mirrors the sidecar's ALLOWED_EXTS.

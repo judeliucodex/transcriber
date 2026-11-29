@@ -10,8 +10,12 @@ import Network
 /// fresh for every quiz), the Mac app keeps the refresh token in the keychain so
 /// the teacher stays signed in until they log out.
 public struct GoogleFormsService: Sendable {
-    /// forms.body plus OpenID email — the email names the signed-in account in Settings.
-    public static let scope = "https://www.googleapis.com/auth/forms.body openid email"
+    /// forms.body + drive + OpenID email — forms.body creates quizzes; drive
+    /// uploads ROV-mode summaries into the team's shared folders (those folders
+    /// were created outside the app, which drive.file's per-file access can't
+    /// reach, so the broad grant is required); the email names the signed-in
+    /// account in Settings.
+    public static let scope = "https://www.googleapis.com/auth/forms.body https://www.googleapis.com/auth/drive openid email"
     public static let redirectPort: UInt16 = 8317
     public static var redirectURI: String { "http://127.0.0.1:\(redirectPort)/" }
 

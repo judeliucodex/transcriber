@@ -19,6 +19,46 @@ struct SettingsView: View {
                 .padding(.top, 8)
                 .padding(.bottom, 8)
 
+                SectionLabel("ROV Mode")
+                RowCard {
+                    // The one big switch that flips the whole app between the
+                    // lesson/quiz workflow and the ROV team's meeting workflow.
+                    HStack(alignment: .center, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("ROV mode")
+                                .font(.title3.weight(.semibold))
+                            Text("Meeting minutes in English, no quiz — summaries upload to the team's Drive folders by department.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 12)
+                        Toggle("", isOn: $settings.rovMode)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .controlSize(.large)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+
+                    if settings.rovMode {
+                        Divider()
+                        SettingRow(
+                            title: "Default department",
+                            subtitle: "New lessons start with this department's Drive folder (remembered from your last upload).",
+                            showsDivider: false)
+                        {
+                            Picker("", selection: $settings.department) {
+                                ForEach(Department.allCases) { department in
+                                    Text(department.label).tag(department)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 200)
+                        }
+                    }
+                }
+
                 SectionLabel("Transcription")
                 RowCard {
                     SettingRow(
@@ -38,22 +78,27 @@ struct SettingsView: View {
 
                 SectionLabel("AI")
                 RowCard {
-                    SettingRow(
-                        title: "Summary style",
-                        subtitle: settings.summaryStyle.blurb,
-                        showsDivider: true)
-                    {
-                        HexSegmentedPicker(
-                            selection: $settings.summaryStyle,
-                            options: SummaryStyle.allCases,
-                            label: \.label)
-                            .frame(width: 300)
+                    // ROV mode fixes style and language (minutes, English) and
+                    // disables quizzes — those rows only make sense in lesson
+                    // mode. Summary length still applies in both.
+                    if !settings.rovMode {
+                        SettingRow(
+                            title: "Summary style",
+                            subtitle: settings.summaryStyle.blurb,
+                            showsDivider: true)
+                        {
+                            HexSegmentedPicker(
+                                selection: $settings.summaryStyle,
+                                options: SummaryStyle.allCases,
+                                label: \.label)
+                                .frame(width: 300)
+                        }
                     }
 
                     SettingRow(
                         title: "Summary length",
                         subtitle: settings.summaryLength.blurb,
-                        showsDivider: true)
+                        showsDivider: !settings.rovMode)
                     {
                         HexSegmentedPicker(
                             selection: $settings.summaryLength,
@@ -62,30 +107,32 @@ struct SettingsView: View {
                             .frame(width: 300)
                     }
 
-                    SettingRow(
-                        title: "AI language",
-                        subtitle: "Language for AI summaries and quizzes — can still be changed per lesson when importing.",
-                        showsDivider: true)
-                    {
-                        Picker("", selection: $settings.outputLanguage) {
-                            ForEach(OutputLanguage.allCases) { lang in
-                                Text(lang.label).tag(lang)
+                    if !settings.rovMode {
+                        SettingRow(
+                            title: "AI language",
+                            subtitle: "Language for AI summaries and quizzes — can still be changed per lesson when importing.",
+                            showsDivider: true)
+                        {
+                            Picker("", selection: $settings.outputLanguage) {
+                                ForEach(OutputLanguage.allCases) { lang in
+                                    Text(lang.label).tag(lang)
+                                }
                             }
+                            .labelsHidden()
+                            .frame(width: 200)
                         }
-                        .labelsHidden()
-                        .frame(width: 200)
-                    }
 
-                    SettingRow(
-                        title: "Quiz length",
-                        subtitle: "Number of questions per generated quiz.",
-                        showsDivider: false)
-                    {
-                        HexSegmentedPicker(
-                            selection: quizLengthBinding,
-                            options: QuizLength.allCases,
-                            label: \.label)
-                            .frame(width: 300)
+                        SettingRow(
+                            title: "Quiz length",
+                            subtitle: "Number of questions per generated quiz.",
+                            showsDivider: false)
+                        {
+                            HexSegmentedPicker(
+                                selection: quizLengthBinding,
+                                options: QuizLength.allCases,
+                                label: \.label)
+                                .frame(width: 300)
+                        }
                     }
                 }
 
@@ -94,8 +141,8 @@ struct SettingsView: View {
                     SettingRow(
                         title: auth.isSignedIn ? (auth.email ?? "Signed in") : "Not signed in",
                         subtitle: auth.isSignedIn
-                            ? "AI summaries and quiz forms are unlocked for this account."
-                            : "AI summaries and quiz forms unlock after a one-time Google sign-in — you stay signed in until you log out.",
+                            ? "AI summaries, quiz forms and Drive uploads are unlocked for this account."
+                            : "AI summaries, quiz forms and Drive uploads unlock after a one-time Google sign-in — you stay signed in until you log out.",
                         showsDivider: auth.lastError?.isEmpty == false)
                     {
                         HStack(spacing: 10) {

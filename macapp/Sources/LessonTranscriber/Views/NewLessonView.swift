@@ -33,7 +33,7 @@ struct NewLessonView: View {
                         SettingRow(
                             title: "Session audio",
                             subtitle: "Language spoken in the recording",
-                            showsDivider: true)
+                            showsDivider: !settings.rovMode)
                         {
                             Picker("", selection: $audioLanguage) {
                                 ForEach(AudioLanguage.allCases) { lang in
@@ -44,31 +44,35 @@ struct NewLessonView: View {
                             .frame(width: 200)
                         }
 
-                        SettingRow(
-                            title: "Summary & quiz language",
-                            subtitle: "Language for the AI summary and the quiz",
-                            showsDivider: true)
-                        {
-                            Picker("", selection: $outputLanguage) {
-                                ForEach(OutputLanguage.allCases) { lang in
-                                    Text(lang.label).tag(lang)
+                        // ROV mode fixes the output to English and drops the
+                        // quiz — those choices would do nothing.
+                        if !settings.rovMode {
+                            SettingRow(
+                                title: "Summary & quiz language",
+                                subtitle: "Language for the AI summary and the quiz",
+                                showsDivider: true)
+                            {
+                                Picker("", selection: $outputLanguage) {
+                                    ForEach(OutputLanguage.allCases) { lang in
+                                        Text(lang.label).tag(lang)
+                                    }
                                 }
+                                .labelsHidden()
+                                .frame(width: 200)
                             }
-                            .labelsHidden()
-                            .frame(width: 200)
-                        }
 
-                        SettingRow(
-                            title: "Quiz length",
-                            subtitle: "Number of questions per generated quiz")
-                        {
-                            Picker("", selection: $quizCount) {
-                                Text("5 questions").tag(5)
-                                Text("10 questions").tag(10)
-                                Text("15 questions").tag(15)
+                            SettingRow(
+                                title: "Quiz length",
+                                subtitle: "Number of questions per generated quiz")
+                            {
+                                Picker("", selection: $quizCount) {
+                                    Text("5 questions").tag(5)
+                                    Text("10 questions").tag(10)
+                                    Text("15 questions").tag(15)
+                                }
+                                .labelsHidden()
+                                .frame(width: 200)
                             }
-                            .labelsHidden()
-                            .frame(width: 200)
                         }
                     }
 
@@ -92,13 +96,18 @@ struct NewLessonView: View {
         }
         .background { Color.hexBackground.ignoresSafeArea() }
         // New lessons start from the Settings defaults; the pickers above stay
-        // per-lesson and never write back.
+        // per-lesson and never write back. ROV mode pins the output to English.
         .onAppear {
             audioLanguage = settings.audioLanguage
-            outputLanguage = settings.outputLanguage
+            outputLanguage = settings.rovMode ? .en : settings.outputLanguage
         }
         .onChange(of: settings.audioLanguage) { _, new in audioLanguage = new }
-        .onChange(of: settings.outputLanguage) { _, new in outputLanguage = new }
+        .onChange(of: settings.outputLanguage) { _, new in
+            outputLanguage = settings.rovMode ? .en : new
+        }
+        .onChange(of: settings.rovMode) { _, rovMode in
+            outputLanguage = rovMode ? .en : settings.outputLanguage
+        }
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: Self.importTypes,
                       allowsMultipleSelection: false) { result in
