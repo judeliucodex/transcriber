@@ -241,7 +241,9 @@ final class AppState: ObservableObject {
 
     private func awaitSignInThenRun() async {
         do {
-            try await googleAuth.signIn()
+            // Lesson mode consents to the quiz scope as well; ROV mode asks
+            // for Drive only, so a Drive-API-only Google Cloud project works.
+            try await googleAuth.signIn(includeForms: !settings.rovMode)
             guard !Task.isCancelled else { return }
             await runPendingAI()
         } catch {
@@ -420,7 +422,8 @@ final class AppState: ObservableObject {
         driveErrors[lesson.id] = false
         defer { driveBusyLessonID = nil }
         do {
-            try await googleAuth.ensureSignedIn()
+            // Drive only — ROV mode never needs the forms.body scope.
+            try await googleAuth.ensureSignedIn(includeForms: false)
             driveStatuses[lesson.id] = "Uploading “\(fileName)” to your team's Drive…"
             let service = DriveService()
             var link: String

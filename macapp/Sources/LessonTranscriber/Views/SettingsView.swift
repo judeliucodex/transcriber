@@ -155,7 +155,7 @@ struct SettingsView: View {
                                     .disabled(auth.busy)
                             } else {
                                 Button("Log In with Google…") {
-                                    Task { try? await auth.signIn() }
+                                    Task { try? await auth.signIn(includeForms: !settings.rovMode) }
                                 }
                                 .buttonStyle(HexPrimaryButtonStyle())
                                 .disabled(auth.busy)
@@ -172,7 +172,7 @@ struct SettingsView: View {
                             // Second chance for a closed browser tab or a
                             // dismissed consent page.
                             Button("Try Again") {
-                                Task { try? await auth.signIn() }
+                                Task { try? await auth.signIn(includeForms: !settings.rovMode) }
                             }
                             .buttonStyle(HexButtonStyle())
                             .disabled(auth.busy)

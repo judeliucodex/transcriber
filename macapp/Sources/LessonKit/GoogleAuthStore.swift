@@ -44,13 +44,17 @@ public final class GoogleAuthStore: ObservableObject {
         }
     }
 
-    /// Sign in via the browser. Replaces any existing session.
-    public func signIn() async throws {
+    /// Sign in via the browser. Replaces any existing session. `includeForms`
+    /// adds the quiz feature's forms.body scope to the consent (lesson mode);
+    /// ROV-mode sign-ins ask for Drive only, matching the project's enabled
+    /// APIs.
+    public func signIn(includeForms: Bool = true) async throws {
         let service = try service()
         busy = true
         defer { busy = false }
         do {
-            let token = try await service.signIn()
+            let token = try await service.signIn(
+                scope: GoogleFormsService.scope(includeForms: includeForms))
             persist(StoredTokens(
                 accessToken: token.accessToken,
                 refreshToken: token.refreshToken,
@@ -63,11 +67,12 @@ public final class GoogleAuthStore: ObservableObject {
         }
     }
 
-    /// Sign in only if there is no session yet — used by the quiz flow, so the
-    /// first quiz asks for sign-in and later ones reuse it.
-    public func ensureSignedIn() async throws {
+    /// Sign in only if there is no session yet — used by the quiz flow (and the
+    /// Drive upload), so the first action asks for sign-in and later ones
+    /// reuse it.
+    public func ensureSignedIn(includeForms: Bool = true) async throws {
         if tokens == nil {
-            try await signIn()
+            try await signIn(includeForms: includeForms)
         }
     }
 

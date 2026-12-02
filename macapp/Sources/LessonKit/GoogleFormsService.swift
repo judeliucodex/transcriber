@@ -10,12 +10,20 @@ import Network
 /// fresh for every quiz), the Mac app keeps the refresh token in the keychain so
 /// the teacher stays signed in until they log out.
 public struct GoogleFormsService: Sendable {
-    /// forms.body + drive + OpenID email — forms.body creates quizzes; drive
-    /// uploads ROV-mode summaries into the team's shared folders (those folders
-    /// were created outside the app, which drive.file's per-file access can't
-    /// reach, so the broad grant is required); the email names the signed-in
-    /// account in Settings.
-    public static let scope = "https://www.googleapis.com/auth/forms.body https://www.googleapis.com/auth/drive openid email"
+    /// Feature scopes: forms.body creates quizzes; drive uploads ROV-mode
+    /// minutes into the team's shared folders (created outside the app, which
+    /// drive.file's per-file access can't reach, so the broad grant is
+    /// required). "openid email" names the signed-in account in Settings.
+    public static let formsScope = "https://www.googleapis.com/auth/forms.body"
+    public static let driveScope = "https://www.googleapis.com/auth/drive"
+
+    /// The consent scope list. forms.body is only requested when the quiz
+    /// feature is reachable (lesson mode) — ROV-mode sign-ins ask for Drive
+    /// alone, so a project with just the Drive API enabled works. Requesting
+    /// a scope whose API is disabled fails the whole consent (invalid_scope).
+    public static func scope(includeForms: Bool) -> String {
+        (includeForms ? formsScope + " " : "") + driveScope + " openid email"
+    }
     public static let redirectPort: UInt16 = 8317
     public static var redirectURI: String { "http://127.0.0.1:\(redirectPort)/" }
 
@@ -60,7 +68,8 @@ public struct GoogleFormsService: Sendable {
 
     /// One full sign-in round-trip. Opens Google's consent page in the default
     /// browser and awaits the loopback redirect. Returns the exchanged token.
-    public func signIn() async throws -> Token {
+    /// `scope` comes from `Self.scope(includeForms:)`.
+    public func signIn(scope: String) async throws -> Token {
         // Tear down any stale listener from an abandoned attempt so the
         // loopback port is free for this round-trip.
         OAuthLoopbackListener.cancelActive()
@@ -70,7 +79,7 @@ public struct GoogleFormsService: Sendable {
             .init(name: "client_id", value: credentials.clientID),
             .init(name: "redirect_uri", value: Self.redirectURI),
             .init(name: "response_type", value: "code"),
-            .init(name: "scope", value: Self.scope),
+            .init(name: "scope", value: scope),
             // We need a refresh token, not just the 1-hour access token.
             .init(name: "access_type", value: "offline"),
             // Re-ask for the account + consent so a fresh refresh token is minted.
